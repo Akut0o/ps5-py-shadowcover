@@ -15,6 +15,8 @@ The tool runs on your PC, gets the game list from the [ShadowMountPlus](https://
 - Regular images are cropped automatically
 - Ready-made `.dds` files are uploaded unchanged
 - Automatic backup of original files and one-click restore
+- Back up artwork and `param.json` of all games with one click (no saves or game data)
+- Export and import backups as a ZIP file (after importing, select a game and click **Restore original**)
 
 ## Requirements
 

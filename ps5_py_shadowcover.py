@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """ShadowCover: Edit names and images (ShadowMount+ API + FTP).
 Usage: python ps5_py_shadowcover.py <PS5-IP> [FTP port, default 2121]"""
-import base64, ftplib, io, json, pathlib, re, shutil, struct, subprocess, sys, tempfile, urllib.request, webbrowser
+import base64, ftplib, io, json, pathlib, re, shutil, struct, subprocess, sys, tempfile, urllib.request, webbrowser, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 if len(sys.argv) < 2: sys.exit(__doc__)
 PS5 = sys.argv[1]
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 FTP_PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 2121
 API = f"http://{PS5}:10101"
 HERE = pathlib.Path(__file__).resolve().parent
@@ -30,14 +30,19 @@ def read(f, path):
     except ftplib.error_perm: return None
     return buf.getvalue()
 
+def saved(tid, path):
+    return BACKUP / tid / path.lstrip("/")
+
+def save(tid, path, data):
+    dest = saved(tid, path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+
 def write(f, tid, path, data):
     """Backs up the original once, then overwrites."""
     old = read(f, path)
-    if old is not None:
-        dest = BACKUP / tid / path.lstrip("/")
-        if not dest.exists():
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(old)
+    if old is not None and not saved(tid, path).exists():
+        save(tid, path, old)
     f.storbinary("STOR " + path, io.BytesIO(data))
 
 def to_dds(png, old):
@@ -168,6 +173,59 @@ def restore(d):
             f.storbinary("STOR /" + rel, io.BytesIO(p.read_bytes()))
     return f"{len(files)} file(s) restored."
 
+def backup_all():
+    """Saves param.json and artwork of every game. Existing backups are kept."""
+    new = kept = 0
+    errors = []
+    with connect() as f:
+        for g in games():
+            tid = g["title_id"]
+            if not re.fullmatch(r"\w+", tid): continue
+            dirs = [f"/user/appmeta/{tid}"]
+            if g.get("source_type") == "folder":
+                dirs.append(g["path"].rstrip("/") + "/sce_sys")
+            for path in (f"{d}/{n}" for d in dirs for n in IMAGES + ("param.json",)):
+                if saved(tid, path).exists():
+                    kept += 1
+                    continue
+                try:
+                    data = read(f, path)
+                    if data is not None:
+                        save(tid, path, data)
+                        new += 1
+                except ftplib.all_errors as e:
+                    errors.append(f"{path}: {e}")
+    return "\n".join([f"{new} file(s) backed up, {kept} already saved, {len(errors)} error(s)."] + errors)
+
+def export_backup():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in BACKUP.rglob("*"):
+            if p.is_file(): z.write(p, p.relative_to(BACKUP).as_posix())
+    return buf.getvalue()
+
+def import_backup(d):
+    """Adds files from a ZIP to the backup folder. Existing backups are kept."""
+    added = skipped = 0
+    with zipfile.ZipFile(io.BytesIO(base64.b64decode(d["zip"]))) as z:
+        for info in z.infolist():
+            if info.is_dir(): continue
+            tid, _, rel = info.filename.partition("/")
+            rel = rel if "/" in rel else rel.replace("__", "/")
+            parts = rel.split("/")
+            # only accept files this tool itself would back up
+            ok = (re.fullmatch(r"\w+", tid) and "\\" not in rel and not {"", ".", ".."} & set(parts)
+                  and parts[-1] in IMAGES + ("param.json",)
+                  and (parts[:-1] == ["user", "appmeta", tid] or parts[-2:-1] == ["sce_sys"]))
+            dest = BACKUP / tid / rel
+            if not ok or dest.exists():
+                skipped += 1
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(z.read(info))
+            added += 1
+    return f"{added} file(s) imported, {skipped} skipped."
+
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>ShadowCover</title><style>
 body{font-family:system-ui;background:#0d1117;color:#e6edf3;margin:0;padding:24px}
@@ -178,7 +236,10 @@ body{font-family:system-ui;background:#0d1117;color:#e6edf3;margin:0;padding:24p
 input,button.a{font:inherit;margin-top:4px}input[type=text]{width:100%;padding:8px}
 button.a{padding:10px 18px;margin-right:8px}#prev img{max-width:100%;margin-top:6px;border-radius:8px}
 pre{white-space:pre-wrap}</style>
-<h1>ShadowCover</h1><div id="grid">Loading …</div>
+<h1>ShadowCover</h1><p><button class="a" id="all">Back up all games from PS5</button> <span id="allmsg" style="white-space:pre-wrap"></span></p>
+<p><a href="/export" download="shadowcover-backup.zip" style="color:#58a6ff">Export backup (ZIP)</a>
+ &nbsp; Import backup: <input type="file" id="imp" accept=".zip"> <span id="impmsg"></span></p>
+<div id="grid">Loading …</div>
 <div id="ed"><h2 id="h"></h2>
 <label>Name (all languages)<input type="text" id="name"></label>
 <label>Icon (512×512)<input type="file" accept="image/*,.dds" data-f="icon0.png" data-w="512" data-h="512"></label>
@@ -202,7 +263,7 @@ api("/games").then(list=>{$("#grid").textContent="";for(const g of list){
   document.querySelectorAll(".g").forEach(x=>x.classList.toggle("on",x===b));
   $("#h").textContent=t.textContent+" ("+id+")";$("#ed").style.display="block";$("#ed").scrollIntoView();setName(g.name||"");loadFields()};
  $("#grid").append(b)}}).catch(e=>$("#grid").textContent="Error: "+e.message);
-document.querySelectorAll("[type=file]").forEach(x=>x.onchange=async()=>{
+document.querySelectorAll("[data-f]").forEach(x=>x.onchange=async()=>{
  const file=x.files[0];if(!file)return;const png=x.dataset.f,dds=png.replace(".png",".dds");
  delete images[png];delete images[dds];
  let p=document.getElementById(png);if(!p){p=document.createElement("div");p.id=png;$("#prev").append(p)}p.textContent="";
@@ -227,6 +288,13 @@ async function loadFields(){const box=$("#fields"),mine=id;box.textContent="Load
 $("#expert").onchange=e=>document.querySelectorAll("#fields input").forEach(i=>{
  i.readOnly=!i.safe&&!e.target.checked;i.style.opacity=i.readOnly?.5:1});
 const changes=()=>[...document.querySelectorAll("#fields input")].filter(i=>i.value!==i.defaultValue).map(i=>({path:i.path,value:i.value}));
+$("#imp").onchange=async e=>{const file=e.target.files[0];if(!file)return;
+ try{const url=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(file)});
+  $("#impmsg").textContent=(await api("/import",{zip:url.split(",")[1]})).msg}
+ catch(x){$("#impmsg").textContent="Error: "+x.message}e.target.value=""};
+$("#all").onclick=async e=>{e.target.disabled=true;$("#allmsg").textContent="Working …";
+ try{$("#allmsg").textContent=(await api("/backupall",{})).msg}catch(x){$("#allmsg").textContent="Error: "+x.message}
+ e.target.disabled=false};
 async function run(u,b){$("#log").textContent="Working …";
  try{$("#log").textContent=(await api(u,b)).msg}catch(e){$("#log").textContent="Error: "+e.message}}
 $("#save").onclick=async()=>{await run("/apply",{id,name:$("#name").value!==$("#name").defaultValue?$("#name").value.trim():"",images,changes:changes()});setName($("#name").value);loadFields()};
@@ -248,6 +316,7 @@ class H(BaseHTTPRequestHandler):
         if self.headers.get("Host") != "127.0.0.1:8765": return self.send_error(403)
         try:
             if self.path == "/": self.send(PAGE.replace("{VERSION}", __version__).encode(), "text/html; charset=utf-8")
+            elif self.path == "/export": self.send(export_backup(), "application/zip")
             elif self.path == "/games": self.send(games())
             elif m := re.fullmatch(r"/param\?id=(\w+)", self.path): self.send(params(m[1]))
             elif m := re.fullmatch(r"/icon\?id=(\w+)", self.path):
@@ -261,6 +330,8 @@ class H(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/backupall": return self.send({"msg": backup_all()})
+            if self.path == "/import": return self.send({"msg": import_backup(d)})
             if not re.fullmatch(r"\w+", d["id"]): raise ValueError("Invalid title ID")
             fn = {"/apply": apply, "/restore": restore}[self.path]
             self.send({"msg": fn(d)})
