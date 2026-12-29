@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShadowCover</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>ShadowCover</h1>
+      <p class="sub">Edit PS5 names, artwork and param.json</p>
+    </div>
+    <div class="top-actions">
+      <span id="connPill" class="pill">Not connected</span>
+      <button type="button" id="themeBtn" class="ghost">Light mode</button>
+    </div>
+  </header>
+
+  <section class="card" id="connectCard">
+    <h2>Connection</h2>
+    <div class="row wrap">
+      <label>PS5 address <input id="host" type="text" placeholder="192.168.1.20" autocomplete="off"></label>
+      <label>FTP port <input id="ftpPort" type="number" value="2121"></label>
+      <label>API port <input id="apiPort" type="number" value="10101"></label>
+      <button type="button" id="connectBtn">Connect</button>
+      <button type="button" id="scanBtn" class="ghost">Scan LAN</button>
+    </div>
+    <div class="row wrap">
+      <label>Saved profile
+        <select id="profileSelect"><option value="">—</option></select>
+      </label>
+      <label>Profile name <input id="profileName" type="text" placeholder="Living room"></label>
+      <button type="button" id="saveProfileBtn" class="ghost">Save profile</button>
+      <button type="button" id="deleteProfileBtn" class="ghost">Delete profile</button>
+    </div>
+    <p id="scanMsg" class="muted"></p>
+    <div id="statusBox" class="status"></div>
+  </section>
+
+  <section class="toolbar card">
+    <input id="search" type="search" placeholder="Search title or ID">
+    <select id="sort">
+      <option value="name">Sort by name</option>
+      <option value="id">Sort by title ID</option>
+      <option value="platform">Sort by platform</option>
+    </select>
+    <select id="filter">
+      <option value="all">All games</option>
+      <option value="ps5">PS5</option>
+      <option value="ps4">PS4</option>
+      <option value="folder">Folder installs</option>
+      <option value="image">Image installs</option>
+    </select>
+    <button type="button" id="reloadBtn" class="ghost">Reload list</button>
+  </section>
+
+  <section class="layout">
+    <div id="grid" class="grid"><p class="muted">Connect to a PS5 or start with --mock.</p></div>
+    <aside id="editor" class="card editor hidden">
+      <h2 id="gameTitle">Game</h2>
+      <p id="gameMeta" class="muted"></p>
+
+      <div class="preview-wrap">
+        <div class="tile" id="tilePreview">
+          <img id="tileBg" alt="">
+          <div class="tile-icon"><img id="tileIcon" alt=""></div>
+          <div class="tile-name" id="tileName">Title</div>
+        </div>
+        <p class="muted">Home-screen preview (icon over background)</p>
+      </div>
+
+      <h3>Names</h3>
+      <label class="check"><input type="checkbox" id="allLangs" checked> Set the same name for every language</label>
+      <label>Name (all languages) <input id="nameAll" type="text" maxlength="80"></label>
+      <label>Default language <input id="defaultLang" type="text" placeholder="en-US"></label>
+      <div id="langList"></div>
+      <p class="muted">If only one language is changed, the home screen can revert when the system language changes.</p>
+
+      <h3>Artwork</h3>
+      <div class="drop" data-slot="icon0">
+        <strong>Icon</strong> icon0 · 512×512
+        <input type="file" accept="image/*,.dds" data-slot="icon0">
+        <div class="drop-preview" id="prev-icon0"></div>
+      </div>
+      <div class="drop" data-slot="pic0">
+        <strong>Background</strong> pic0 · 3840×2160
+        <input type="file" accept="image/*,.dds" data-slot="pic0">
+        <div class="drop-preview" id="prev-pic0"></div>
+      </div>
+      <div class="drop" data-slot="pic1">
+        <strong>Start image</strong> pic1 · 3840×2160
+        <input type="file" accept="image/*,.dds" data-slot="pic1">
+        <div class="drop-preview" id="prev-pic1"></div>
+      </div>
+      <label class="check"><input type="checkbox" id="keepDds"> Upload a .dds unchanged (advanced)</label>
+
+      <details>
+        <summary>Optional cover lookup</summary>
+        <p class="muted">Uses your SteamGridDB API key. Local files always work. No game files are downloaded.</p>
+        <label>SteamGridDB API key <input id="sgdbKey" type="password" autocomplete="off"></label>
+        <div class="row">
+          <input id="sgdbQuery" type="text" placeholder="Title or PPSA/CUSA id">
+          <button type="button" id="sgdbSearch" class="ghost">Search</button>
+        </div>
+        <div id="sgdbResults" class="sgdb"></div>
+      </details>
+
+      <h3>param.json</h3>
+      <label class="check"><input type="checkbox" id="expert"> Unlock protected fields (IDs, versions — can stop the game from launching)</label>
+      <div id="fields"></div>
+      <div id="validation" class="status"></div>
+      <button type="button" id="previewBtn" class="ghost">Preview param.json diff</button>
+      <pre id="diff" class="diff"></pre>
+
+      <h3>History</h3>
+      <div id="history"></div>
+
+      <div class="row wrap actions">
+        <button type="button" id="saveBtn">Save to PS5</button>
+        <button type="button" id="restoreBtn" class="danger">Restore original</button>
+        <button type="button" id="rescanBtn" class="ghost">Request library rescan</button>
+      </div>
+      <p class="muted" id="refreshHint"></p>
+      <pre id="log"></pre>
+    </aside>
+  </section>
+
+  <section class="card">
+    <h2>Library tools</h2>
+    <div class="row wrap">
+      <button type="button" id="backupAllBtn">Back up all games</button>
+      <button type="button" id="restoreAllBtn" class="danger">Restore all originals</button>
+      <a class="btn ghost" href="/export-backup" download="shadowcover-backup.zip">Export backup ZIP</a>
+      <label class="filebtn">Import backup ZIP <input type="file" id="importBackup" accept=".zip"></label>
+      <a class="btn ghost" href="/export-csv" download="shadowcover-games.csv">Export CSV</a>
+      <label class="filebtn">Import CSV <input type="file" id="importCsv" accept=".csv,text/csv"></label>
+      <a class="btn ghost" href="/export-pack" download="shadowcover-pack.zip">Export cover pack</a>
+      <label class="filebtn">Import cover pack <input type="file" id="importPack" accept=".zip"></label>
+    </div>
+    <div id="batchBox" class="hidden">
+      <h3>Batch rename</h3>
+      <p class="muted">Review the CSV rows, then confirm. Each game is backed up before it is written.</p>
+      <div id="batchRows"></div>
+      <button type="button" id="batchApplyBtn">Apply batch to PS5</button>
+    </div>
+    <pre id="libLog"></pre>
+  </section>
+
+  <footer>
+    ShadowCover v<span id="ver"></span> ·
+    <a href="https://x.com/Akut_oO" target="_blank" rel="noopener noreferrer">@Akut_oO</a>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>
