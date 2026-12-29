@@ -1,0 +1,11 @@
+backup/
+__pycache__/
+*.pyc
+.pytest_cache/
+texconv.exe
+shadowcover-config.json
+mock-ps5/
+dist/
+build/
+*.spec
+.venv/
