@@ -1,0 +1,13 @@
+[project]
+name = "shadowcover"
+version = "0.3.0"
+description = "Edit PS5 game names, artwork and param.json from a PC browser"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["pillow>=10.0.0"]
+
+[project.scripts]
+shadowcover = "shadowcover.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
